@@ -1,0 +1,47 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {initial,change,leaves,minimum,boxes} from './layout.js'
+const run=(...actions)=>actions.reduce(change,initial())
+const open=id=>({type:'open',id})
+const split=axis=>({type:'split',axis})
+test('nested splits and minimum dimensions',()=>{
+ const s=run(open('a'),split('x'),open('b'),split('y'),open('c'),open('a'),split('y'),open('d'))
+ assert.equal(leaves(s.tree).length,4)
+ const [w,h]=minimum(s.tree)
+ assert.equal(boxes(s.tree,w,h).panes.length,4)
+ assert.equal(boxes(s.tree,w-1,h),null)
+ assert.deepEqual(change(s,{type:'merge'}).tree.tabs,['a','d','b','c'])
+})
+test('move last tab collapses group and repeated navigation focuses existing tab',()=>{
+ const s=run(open('a'),open('b'),split('x'),open('a'))
+ assert.equal(leaves(s.tree).length,2)
+ const m=change(s,{type:'move',id:'b',target:s.focus,before:'a'})
+ assert.deepEqual(m.tree.tabs,['b','a'])
+ assert.equal(change(m,{type:'close',id:'b'}).tree.current,'a')
+})
+test('drag to top edge, restore and resize',()=>{
+ const s=run(open('a'),open('b'),split('x'),open('c'))
+ const t=change(s,{type:'split',axis:'y',id:'c',target:1,reverse:true})
+ const copy=JSON.parse(JSON.stringify(t))
+ assert.deepEqual(leaves(copy.tree).map(g=>g.current),['c','a','b'])
+ const resized=change(copy,{type:'resize',target:copy.tree.key,ratio:.95})
+ assert.equal(boxes(resized.tree,1000,650).panes.at(-1).width,350)
+ assert.equal(change(t,{type:'split',axis:'x',id:'c',target:t.focus}),t)
+})
+test('zoom preserves layout and close keeps adjacent tab',()=>{
+ const s=run(open('a'),open('b'),open('c'),split('x'),open('b'))
+ const zoomed=change(s,{type:'zoom'})
+ assert.equal(zoomed.zoom,true)
+ assert.deepEqual(change(zoomed,{type:'zoom'}),s)
+ const next=change(s,{type:'close',id:'b'})
+ assert.equal(leaves(next.tree)[0].current,'a')
+ assert.equal(change(next,{type:'close',id:'c'}).tree.current,'a')
+})
+test('six panes with distinct tabs and no overlap',()=>{
+ const s=run(open('a'),split('x'),open('b'),split('x'),open('c'),split('y'),open('d'),open('a'),split('y'),open('e'),open('b'),split('y'),open('f'))
+ const {panes,bars}=boxes(s.tree,2200,1100)
+ assert.equal(panes.length,6)
+ assert.equal(bars.length,5)
+ assert.equal(new Set(panes.map(b=>b.group.current)).size,6)
+ for(const a of panes)for(const b of panes)if(a!==b)assert.ok(a.left+a.width<=b.left||b.left+b.width<=a.left||a.top+a.height<=b.top||b.top+b.height<=a.top)
+})
